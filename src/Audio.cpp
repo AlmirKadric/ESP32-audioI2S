@@ -3015,10 +3015,18 @@ uint32_t Audio::stopSong() {
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 bool Audio::pauseResume() {
+	return pauseResume(!m_f_running);
+}
+bool Audio::pauseResume(bool newRunningState) {
     xSemaphoreTake(mutex_audioTask, 0.3 * configTICK_RATE_HZ);
-    bool retVal = false;
+	bool retVal = false;
+
+	if (m_f_running == newRunningState) {
+		return retVal;
+	}
+
     if (m_dataMode == AUDIO_LOCALFILE || m_streamType == ST_WEBSTREAM || m_streamType == ST_WEBFILE) {
-        m_f_running = !m_f_running;
+        m_f_running = newRunningState;
         retVal = true;
         if (!m_f_running) {
             memset(m_outBuff.get(), 0, m_outbuffSize * sizeof(int16_t));               // Clear OutputBuffer
@@ -5430,7 +5438,7 @@ void Audio::calculateAudioTime(uint16_t bytesDecoderIn, uint16_t bytesDecoderOut
             m_cat.oldAvrBitrate = m_avr_bitrate;
         }
         m_cat.deltaBytesIn = 0;
-        m_audioCurrentTime = round(audioCurrentTime);
+        m_audioCurrentTime = round(audioCurrentTime * 1000.0);
     }
 
     if (m_haveNewFilePos && (m_cat.avrBitRate || m_cat.nominalBitRate)) {
@@ -5442,13 +5450,13 @@ void Audio::calculateAudioTime(uint16_t bytesDecoderIn, uint16_t bytesDecoderOut
             newTime = (float)posWhithinAudioBlock / (m_cat.avrBitRate / 8);
             m_avr_bitrate = m_cat.avrBitRate;
         }
-        m_audioCurrentTime = round(newTime);
+        m_audioCurrentTime = round(newTime * 1000.0);
         m_cat.sumBytesIn = posWhithinAudioBlock;
         m_haveNewFilePos = 0;
         m_cat.syltIdx = 0;
         if (m_syltLines.size()) {
             while (m_cat.syltIdx < m_syltLines.size()) {
-                if (m_audioCurrentTime * 1000 < m_syltTimeStamp[m_cat.syltIdx]) break;
+                if (m_audioCurrentTime < m_syltTimeStamp[m_cat.syltIdx]) break;
                 m_cat.syltIdx++;
             }
             if (m_cat.syltIdx) m_cat.syltIdx--;
@@ -5458,7 +5466,7 @@ void Audio::calculateAudioTime(uint16_t bytesDecoderIn, uint16_t bytesDecoderOut
     if (m_syltLines.size()) {
         //  AUDIO_LOG_INFO("%f", audioCurrentTime * 1000); // ms
         if (m_cat.syltIdx >= m_syltLines.size()) return;
-        if (m_audioCurrentTime * 1000 > m_syltTimeStamp[m_cat.syltIdx]) {
+        if (m_audioCurrentTime > m_syltTimeStamp[m_cat.syltIdx]) {
             info(*this, evt_lyrics, "%s", m_syltLines[m_cat.syltIdx].c_get());
             m_cat.syltIdx++;
         }
@@ -5508,8 +5516,11 @@ uint32_t Audio::getAudioFileDuration() {
     return m_audioFileDuration;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
-uint32_t Audio::getAudioCurrentTime() { // return current time in seconds
+uint32_t Audio::getAudioCurrentTimeMS() { // return current time in milliseconds
     return m_audioCurrentTime;
+}
+uint32_t Audio::getAudioCurrentTime() { // return current time in seconds
+    return m_audioCurrentTime / 1000;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 uint32_t Audio::getAudioFilePosition() {
